@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#09090b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Prompter">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <title>Prompter</title>
+  <style>
+    :root { color-scheme: dark; --size: 44px; --accent: #ff5147; --bg: #09090b; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100dvh; background: var(--bg); color: #f8f8f7; font-family: ui-rounded, -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif; }
+    button, textarea, input { font: inherit; }
+    button { cursor: pointer; }
+    #editor { width: min(760px, 100%); min-height: 100dvh; margin: auto; padding: max(26px, env(safe-area-inset-top)) 22px 28px; display: flex; flex-direction: column; gap: 18px; }
+    .brand { display:flex; align-items:center; gap:10px; font-size:13px; color:#aaa; letter-spacing:.08em; text-transform:uppercase; }
+    .dot { width:10px; height:10px; border-radius:50%; background:var(--accent); box-shadow:0 0 20px var(--accent); }
+    h1 { font-size: clamp(30px, 8vw, 48px); letter-spacing:-.05em; line-height:1; margin:10px 0 2px; }
+    .intro { margin:0; color:#a7a7ad; line-height:1.45; }
+    textarea { flex:1; min-height:300px; width:100%; resize:vertical; border:1px solid #29292f; background:#121216; border-radius:18px; padding:18px; color:#f8f8f7; font-size:16px; line-height:1.55; outline:none; }
+    textarea:focus { border-color:#777781; }
+    .primary { border:0; border-radius:15px; padding:17px 20px; background:#f4f4f1; color:#111; font-weight:750; font-size:17px; }
+    #stage { display:none; position:fixed; inset:0; overflow:hidden; background:var(--bg); padding-top:env(safe-area-inset-top); }
+    #lyrics { position:absolute; inset:0; padding:54px 7vw 40vh; text-align:center; will-change:transform; transition:transform 760ms cubic-bezier(.22,.9,.25,1); }
+    .line { margin:0; min-height:1.25em; font-size:var(--size); font-weight:760; letter-spacing:-.045em; line-height:1.25; color:#fbfbf8; text-align:center; overflow-wrap:break-word; transform-origin:center center; transition: filter 500ms ease, opacity 500ms ease, transform 500ms ease; }
+    .line.blank { min-height:.65em; }
+    #controls { position:fixed; z-index:5; right:14px; bottom:max(16px, env(safe-area-inset-bottom)); display:flex; align-items:center; gap:8px; opacity:1; }
+    .quick-controls { display:flex; align-items:stretch; gap:8px; padding:8px 10px; border:1px solid #393940; border-radius:16px; background:rgba(24,24,28,.88); backdrop-filter:blur(12px); }
+    .quick-setting { width:96px; }
+    .quick-setting label { display:flex; justify-content:space-between; color:#c9c9cf; font-size:10px; margin-bottom:3px; white-space:nowrap; }
+    .quick-setting input { display:block; width:100%; height:14px; }
+    .icon-btn { width:43px; height:43px; border:1px solid #393940; border-radius:50%; background:rgba(24,24,28,.82); color:white; backdrop-filter:blur(12px); font-size:18px; }
+    #state { position:fixed; z-index:4; left:16px; bottom:max(24px, env(safe-area-inset-bottom)); color:#ccc; font-size:12px; opacity:.75; }
+    #camera-guide { position:fixed; z-index:4; top:calc(env(safe-area-inset-top) + 5px); left:50%; transform:translateX(-50%); color:#ffd60a; font-size:30px; font-family:system-ui,sans-serif; font-weight:900; line-height:1; text-shadow:0 0 12px #ffd60a88; pointer-events:none; }
+    dialog { width:min(430px, calc(100% - 28px)); margin:auto; border:1px solid #33333a; border-radius:22px; background:#17171b; color:#f8f8f7; padding:22px; box-shadow:0 20px 80px #000a; }
+    dialog::backdrop { background:#000a; backdrop-filter:blur(8px); }
+    dialog h2 { margin:0 0 18px; letter-spacing:-.03em; }
+    .setting { margin:16px 0; }
+    .setting label { display:flex; justify-content:space-between; color:#c9c9cf; font-size:14px; margin-bottom:8px; }
+    output { color:#fff; font-variant-numeric:tabular-nums; }
+    input[type=range] { width:100%; accent-color:var(--accent); }
+    .settings-actions { display:flex; gap:10px; margin-top:22px; }
+    .secondary { flex:1; padding:12px; border-radius:12px; border:1px solid #3a3a40; background:transparent; color:#fff; }
+    .danger { color:#ff958f; }
+    kbd { border:1px solid #555; border-bottom-width:2px; border-radius:5px; padding:1px 5px; font-size:11px; }
+    @media (prefers-reduced-motion: reduce) { #lyrics, .line { transition-duration: 0ms; } }
+    @media (max-width: 520px) { .quick-setting { width:55px; } #controls { left:10px; right:10px; justify-content:flex-end; gap:4px; } .quick-controls { gap:4px; padding:7px; } .icon-btn { width:36px; height:36px; font-size:15px; } }
+  </style>
+</head>
+<body>
+  <main id="editor">
+    <div class="brand"><span class="dot"></span> Prompter</div>
+    <h1>Tu texto,<br>en movimiento.</h1>
+    <p class="intro">Pega un guion. Cada renglón se trata como una línea de lectura; el prompter avanzará de dos en dos.</p>
+    <textarea id="source" placeholder="Escribe o pega tu texto aquí…" aria-label="Texto del teleprompter"></textarea>
+    <button class="primary" id="start">Iniciar lectura</button>
+  </main>
+
+  <section id="stage" aria-label="Teleprompter">
+    <div id="camera-guide" aria-label="Mira hacia la cámara">↑</div>
+    <div id="lyrics"></div>
+    <span id="state"></span>
+    <div id="controls">
+      <div class="quick-controls" aria-label="Ajustes de lectura">
+        <div class="quick-setting"><label for="fontSize">Letra <output id="fontOut"></output></label><input id="fontSize" type="range" min="24" max="92" value="44"></div>
+        <div class="quick-setting"><label for="speed">Ritmo <output id="speedOut"></output></label><input id="speed" type="range" min="1.5" max="12" value="4" step=".5"></div>
+        <div class="quick-setting"><label for="opacity">Siguiente <output id="opacityOut"></output></label><input id="opacity" type="range" min="10" max="70" value="36"></div>
+      </div>
+      <button class="icon-btn" id="previousLine" aria-label="Retroceder una línea" title="Una línea atrás">↑</button>
+      <button class="icon-btn" id="nextLine" aria-label="Avanzar una línea" title="Una línea adelante">↓</button>
+      <button class="icon-btn" id="play" aria-label="Pausar o continuar">Ⅱ</button><button class="icon-btn" id="settings" aria-label="Más opciones">⚙</button>
+    </div>
+  </section>
+
+  <dialog id="panel">
+    <h2>Ajustes</h2>
+    <p style="color:#96969e;font-size:13px;line-height:1.5">Los controles de letra, ritmo y texto siguiente permanecen visibles abajo. <kbd>Espacio</kbd> pausa; <kbd>↑</kbd>/<kbd>↓</kbd> retrocede o avanza.</p>
+    <div class="settings-actions"><button class="secondary danger" id="exit">Editar texto</button><button class="primary" style="padding:12px;flex:1" id="close">Listo</button></div>
+  </dialog>
+
+  <script>
+    const $ = s => document.querySelector(s);
+    const source = $('#source'), stage = $('#stage'), lyrics = $('#lyrics'), play = $('#play');
+    const panel = $('#panel'), fontSize = $('#fontSize'), speed = $('#speed'), opacity = $('#opacity');
+    let lines = [], index = 0, playing = true, timer, controlsTimer, wheelAmount = 0, wheelReset;
+    source.value = localStorage.getItem('prompter-text') || '';
+    const save = () => localStorage.setItem('prompter-text', source.value);
+    source.addEventListener('input', save);
+    function lineHeight() { return Number(fontSize.value) * 1.25; }
+    function splitToReadingLines(text) {
+      const maxChars = Math.max(12, Math.floor((window.innerWidth * .86) / (Number(fontSize.value) * .57)));
+      return text.replace(/\r/g, '').split('\n').flatMap(paragraph => {
+        if (!paragraph.trim()) return [''];
+        const words = paragraph.trim().split(/\s+/), result = [];
+        let current = '';
+        words.forEach(word => {
+          if (current && (current + ' ' + word).length > maxChars) { result.push(current); current = word; }
+          else current += (current ? ' ' : '') + word;
+        });
+        if (current) result.push(current);
+        return result;
+      });
+    }
+    function render() {
+      lyrics.innerHTML = '';
+      lines.forEach((line, i) => { const p = document.createElement('p'); p.className = 'line' + (!line.trim() ? ' blank' : ''); p.textContent = line || ' '; p.dataset.i = i; lyrics.append(p); });
+      update(false);
+    }
+    function update(animate = true) {
+      // Each phrase can occupy more than one visual row. Anchor the active
+      // phrase by its measured position instead of assuming a fixed line height.
+      const activeLine = lyrics.children[index];
+      const offset = activeLine ? activeLine.offsetTop - 54 : 0;
+      if (!animate) lyrics.style.transition = 'none';
+      lyrics.style.transform = `translateY(${-offset}px)`;
+      if (!animate) requestAnimationFrame(() => lyrics.style.transition = 'transform 760ms cubic-bezier(.22,.9,.25,1)');
+      [...lyrics.children].forEach((el, i) => {
+        const d = i - index;
+        if (d < 0) { el.style.opacity = '0'; el.style.filter = 'blur(10px)'; el.style.transform = 'scale(.97)'; }
+        else if (d < 2) { el.style.opacity = '1'; el.style.filter = 'blur(0)'; el.style.transform = 'scale(1)'; }
+        else { el.style.opacity = String(Math.max(.08, Number(opacity.value) / 100 - (d - 2) * .07)); el.style.filter = `blur(${Math.min(9, 1.5 + (d - 2) * 1.45)}px)`; el.style.transform = `scale(${Math.max(.94, 1 - (d - 2) * .008)})`; }
+      });
+      $('#state').textContent = `${Math.min(index + 1, lines.length)}–${Math.min(index + 2, lines.length)} / ${lines.length}`;
+    }
+    function schedule() { clearTimeout(timer); if (playing && index < lines.length - 2) timer = setTimeout(() => { index = Math.min(index + 2, lines.length - 1); update(); schedule(); }, Number(speed.value) * 1000); }
+    function setPlaying(value) { playing = value; play.textContent = playing ? 'Ⅱ' : '▶'; schedule(); }
+    function begin() { if (!source.value.trim()) return source.focus(); lines = splitToReadingLines(source.value); index = 0; $('#editor').style.display = 'none'; stage.style.display = 'block'; render(); setPlaying(true); reveal(); }
+    function reveal() { stage.classList.add('show-controls'); clearTimeout(controlsTimer); controlsTimer = setTimeout(() => stage.classList.remove('show-controls'), 2500); }
+    $('#start').onclick = begin;
+    play.onclick = e => { e.stopPropagation(); setPlaying(!playing); reveal(); };
+    function moveOneLine(amount) { index = Math.max(0, Math.min(lines.length - 1, index + amount)); setPlaying(false); update(); reveal(); }
+    $('#previousLine').onclick = e => { e.stopPropagation(); moveOneLine(-1); };
+    $('#nextLine').onclick = e => { e.stopPropagation(); moveOneLine(1); };
+    $('#settings').onclick = e => { e.stopPropagation(); setPlaying(false); panel.showModal(); };
+    $('#close').onclick = () => { panel.close(); reveal(); };
+    $('#exit').onclick = () => { panel.close(); clearTimeout(timer); stage.style.display = 'none'; $('#editor').style.display = 'flex'; };
+    stage.onclick = e => { if (!e.target.closest('button')) reveal(); };
+    stage.addEventListener('wheel', e => {
+      if (panel.open || e.target.closest('#controls')) return;
+      e.preventDefault();
+      wheelAmount += e.deltaY;
+      clearTimeout(wheelReset);
+      wheelReset = setTimeout(() => wheelAmount = 0, 120);
+      if (Math.abs(wheelAmount) < 24) return;
+      index = wheelAmount > 0 ? Math.min(index + 2, lines.length - 1) : Math.max(0, index - 2);
+      wheelAmount = 0;
+      setPlaying(false);
+      update();
+      reveal();
+    }, { passive: false });
+    document.addEventListener('keydown', e => { if (stage.style.display !== 'block' || panel.open) return; if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); reveal(); } if (e.key === 'ArrowDown') { index = Math.min(index + 2, lines.length - 1); update(); schedule(); reveal(); } if (e.key === 'ArrowUp') { index = Math.max(0, index - 2); update(); schedule(); reveal(); } if (e.key === 'Escape') $('#settings').click(); });
+    function showValues() { document.documentElement.style.setProperty('--size', fontSize.value + 'px'); $('#fontOut').value = fontSize.value + ' px'; $('#speedOut').value = speed.value + ' s'; $('#opacityOut').value = opacity.value + '%'; if (stage.style.display === 'block') { lines = splitToReadingLines(source.value); index = Math.min(index, lines.length - 1); render(); } schedule(); }
+    [fontSize, speed, opacity].forEach(input => input.addEventListener('input', showValues)); showValues();
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js');
+  </script>
+</body>
+</html>
