@@ -33,6 +33,7 @@
     #lyrics { position:absolute; inset:0; padding:54px 7vw 40vh; text-align:center; will-change:transform; transition:transform 760ms cubic-bezier(.22,.9,.25,1); }
     .line { margin:0; min-height:1.25em; font-size:var(--size); font-weight:760; letter-spacing:-.045em; line-height:1.25; color:#fbfbf8; text-align:center; overflow-wrap:break-word; transform-origin:center center; transition: filter 500ms ease, opacity 500ms ease, transform 500ms ease; }
     .line.blank { min-height:.65em; }
+    #drag { position:fixed; z-index:6; left:8px; width:48px; height:48px; margin-top:-24px; border:1px solid #ffd60a; border-radius:50%; background:rgba(24,24,28,.82); color:#ffd60a; font-size:24px; line-height:1; touch-action:none; cursor:ns-resize; user-select:none; }
     #controls { position:fixed; z-index:5; right:14px; bottom:max(16px, env(safe-area-inset-bottom)); display:flex; align-items:center; gap:8px; opacity:1; }
     .quick-controls { display:flex; align-items:stretch; gap:8px; padding:8px 10px; border:1px solid #393940; border-radius:16px; background:rgba(24,24,28,.88); backdrop-filter:blur(12px); }
     .quick-setting { width:96px; }
@@ -76,8 +77,6 @@
     <h1>Tu texto,<br>en movimiento.</h1>
     <p class="intro">Pega un guion. Cada renglón se trata como una línea de lectura; el prompter avanzará de dos en dos.</p>
     <textarea id="source" placeholder="Escribe o pega tu texto aquí…" aria-label="Texto del teleprompter"></textarea>
-    <input type="file" id="file" accept=".txt,.md,text/plain" hidden>
-    <button class="secondary" id="openFile" style="flex:none;padding:16px">Abrir archivo</button>
     <button class="primary" id="start">Iniciar lectura</button>
   </main>
 
@@ -86,6 +85,7 @@
       <div id="camera-guide" aria-label="Mira hacia la cámara">↑</div>
       <div id="lyrics"></div>
     </div>
+    <button id="drag" aria-label="Arrastra para mover la altura de lectura" title="Arrastra para subir o bajar">⇕</button>
     <span id="state"></span>
     <div id="controls">
       <div class="quick-controls" aria-label="Ajustes de lectura">
@@ -154,6 +154,14 @@
     const save = () => localStorage.setItem('prompter-text', source.value);
     source.addEventListener('input', save);
     function lineHeight() { return Number(fontSize.value) * 1.25; }
+    // Altura de lectura: píxeles que baja el texto desde su posición original.
+    let shift = Number(localStorage.getItem('prompter-altura')) || 0;
+    function placeHandle() {
+      shift = Math.max(-30, Math.min(shift, window.innerHeight - 200));
+      lyrics.style.top = shift + 'px';
+      const center = 54 + shift + lineHeight() / 2;
+      $('#drag').style.top = (stage.classList.contains('flip-y') ? window.innerHeight - center : center) + 'px';
+    }
     function splitToReadingLines(text) {
       const maxChars = Math.max(12, Math.floor((window.innerWidth * .86) / (Number(fontSize.value) * .57)));
       return text.replace(/\r/g, '').split('\n').flatMap(paragraph => {
@@ -187,6 +195,7 @@
         else if (d < 2) { el.style.opacity = '1'; el.style.filter = 'blur(0)'; el.style.transform = 'scale(1)'; }
         else { el.style.opacity = String(Math.max(.08, Number(opacity.value) / 100 - (d - 2) * .07)); el.style.filter = `blur(${Math.min(9, 1.5 + (d - 2) * 1.45)}px)`; el.style.transform = `scale(${Math.max(.94, 1 - (d - 2) * .008)})`; }
       });
+      placeHandle();
       $('#state').textContent = `${Math.min(index + 1, lines.length)}–${Math.min(index + 2, lines.length)} / ${lines.length}`;
     }
     function schedule() { clearTimeout(timer); if (playing && index < lines.length - 2) timer = setTimeout(() => { index = Math.min(index + 2, lines.length - 1); update(); schedule(); }, Number(speed.value) * 1000); }
@@ -194,9 +203,7 @@
     function begin() { if (!source.value.trim()) return source.focus(); lines = splitToReadingLines(source.value); index = 0; $('#editor').style.display = 'none'; stage.style.display = 'block'; render(); setPlaying(true); reveal(); }
     function reveal() { stage.classList.add('show-controls'); clearTimeout(controlsTimer); controlsTimer = setTimeout(() => stage.classList.remove('show-controls'), 2500); }
     $('#start').onclick = begin;
-    $('#openFile').onclick = () => $('#file').click();
-    $('#file').onchange = async () => { const file = $('#file').files[0]; if (!file) return; source.value = (await file.text()).replace(/^\uFEFF/, ''); save(); $('#file').value = ''; };
-    function setFlip(axis, on) { stage.classList.toggle('flip-' + axis, on); $('#flip' + axis.toUpperCase()).setAttribute('aria-pressed', on); localStorage.setItem('prompter-flip-' + axis, on ? '1' : ''); }
+    function setFlip(axis, on) { stage.classList.toggle('flip-' + axis, on); $('#flip' + axis.toUpperCase()).setAttribute('aria-pressed', on); localStorage.setItem('prompter-flip-' + axis, on ? '1' : ''); placeHandle(); }
     const toggleFlip = axis => setFlip(axis, !stage.classList.contains('flip-' + axis));
     ['x', 'y'].forEach(axis => { setFlip(axis, localStorage.getItem('prompter-flip-' + axis) === '1'); $('#flip' + axis.toUpperCase()).onclick = () => toggleFlip(axis); });
     play.onclick = e => { e.stopPropagation(); setPlaying(!playing); reveal(); };
@@ -206,6 +213,12 @@
     $('#settings').onclick = e => { e.stopPropagation(); setPlaying(false); panel.showModal(); };
     $('#close').onclick = () => { panel.close(); reveal(); };
     $('#exit').onclick = () => { panel.close(); clearTimeout(timer); stage.style.display = 'none'; $('#editor').style.display = 'flex'; };
+    let dragFrom = null;
+    $('#drag').addEventListener('pointerdown', e => { dragFrom = { y: e.clientY, shift }; $('#drag').setPointerCapture(e.pointerId); });
+    $('#drag').addEventListener('pointermove', e => { if (!dragFrom) return; const direction = stage.classList.contains('flip-y') ? -1 : 1; shift = dragFrom.shift + (e.clientY - dragFrom.y) * direction; placeHandle(); });
+    const endDrag = () => { if (!dragFrom) return; dragFrom = null; localStorage.setItem('prompter-altura', Math.round(shift)); };
+    ['pointerup', 'pointercancel'].forEach(type => $('#drag').addEventListener(type, endDrag));
+    window.addEventListener('resize', placeHandle);
     stage.onclick = e => { if (!e.target.closest('button')) reveal(); };
     stage.addEventListener('wheel', e => {
       if (panel.open || e.target.closest('#controls')) return;
