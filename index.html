@@ -61,6 +61,17 @@
     #lock input { width:100%; border:1px solid #29292f; background:#121216; border-radius:14px; padding:15px; color:#f8f8f7; font-size:16px; }
     #lockMsg { min-height:1.4em; margin:0; color:#ff958f; font-size:14px; }
     #lock button:disabled { opacity:.4; cursor:default; }
+    /* Controles grandes para pantalla táctil */
+    #controls { left:8px; right:8px; justify-content:center; flex-wrap:wrap; gap:8px; }
+    .quick-controls { flex-wrap:wrap; justify-content:center; gap:14px; padding:8px 10px; }
+    .quick-setting { width:auto; }
+    .quick-setting label { display:flex; justify-content:center; gap:6px; font-size:14px; margin-bottom:5px; }
+    .quick-setting input { display:none; }
+    .stepper { display:flex; gap:6px; }
+    .stepper button { width:58px; height:52px; border:1px solid #4a4a52; border-radius:12px; background:#2a2a31; color:#fff; font-size:30px; line-height:1; touch-action:manipulation; user-select:none; }
+    .stepper button:active { background:#f4f4f1; color:#111; }
+    #controls .icon-btn { width:60px; height:60px; font-size:24px; touch-action:manipulation; }
+    #state { bottom:auto; top:max(8px, env(safe-area-inset-top)); }
   </style>
 </head>
 <body class="locked">
@@ -102,7 +113,7 @@
 
   <dialog id="panel">
     <h2>Ajustes</h2>
-    <p style="color:#96969e;font-size:13px;line-height:1.5">Los controles de letra, ritmo y texto siguiente permanecen visibles abajo. <kbd>Espacio</kbd> pausa; <kbd>↑</kbd>/<kbd>↓</kbd> retrocede o avanza.</p>
+    <p style="color:#96969e;font-size:13px;line-height:1.5">Los controles de letra, ritmo y texto siguiente permanecen visibles abajo. <kbd>Tab</kbd> o <kbd>Espacio</kbd> pausa; <kbd>↑</kbd>/<kbd>↓</kbd> retrocede o avanza.</p>
     <p style="color:#c9c9cf;font-size:14px;margin:16px 0 0">Invertir para el cristal (teclas <kbd>M</kbd> y <kbd>V</kbd>)</p>
     <div class="settings-actions" style="margin-top:8px"><button class="secondary" id="flipX" aria-pressed="false">Espejo ↔</button><button class="secondary" id="flipY" aria-pressed="false">Voltear ↕</button></div>
     <div class="settings-actions"><button class="secondary danger" id="exit">Editar texto</button><button class="primary" style="padding:12px;flex:1" id="close">Listo</button></div>
@@ -237,8 +248,19 @@
       update();
       reveal();
     }, { passive: false });
-    document.addEventListener('keydown', e => { if (stage.style.display !== 'block' || panel.open) return; if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); reveal(); } if (e.key === 'ArrowDown') { index = Math.min(index + 2, lines.length - 1); update(); schedule(); reveal(); } if (e.key === 'ArrowUp') { index = Math.max(0, index - 2); update(); schedule(); reveal(); } if (e.key === 'Escape') $('#settings').click(); if (!e.ctrlKey && !e.metaKey && !e.altKey) { if (e.code === 'KeyM') toggleFlip('x'); if (e.code === 'KeyV') toggleFlip('y'); } });
+    document.addEventListener('keydown', e => { if (stage.style.display !== 'block' || panel.open) return; if (e.key === 'Tab') { e.preventDefault(); if (!e.repeat) { setPlaying(!playing); reveal(); } return; } if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); reveal(); } if (e.key === 'ArrowDown') { index = Math.min(index + 2, lines.length - 1); update(); schedule(); reveal(); } if (e.key === 'ArrowUp') { index = Math.max(0, index - 2); update(); schedule(); reveal(); } if (e.key === 'Escape') $('#settings').click(); if (!e.ctrlKey && !e.metaKey && !e.altKey) { if (e.code === 'KeyM') toggleFlip('x'); if (e.code === 'KeyV') toggleFlip('y'); } });
     function showValues() { document.documentElement.style.setProperty('--size', fontSize.value + 'px'); $('#fontOut').value = fontSize.value + ' px'; $('#speedOut').value = speed.value + ' s'; $('#opacityOut').value = opacity.value + '%'; lyrics.style.paddingLeft = lyrics.style.paddingRight = (100 - 86 * textWidth.value / 100) / 2 + 'vw'; $('#widthOut').value = textWidth.value + '%'; localStorage.setItem('prompter-ancho', textWidth.value); if (stage.style.display === 'block') { const count = line => line.split(/\s+/).filter(Boolean).length; const read = lines.slice(0, index).reduce((n, line) => n + count(line), 0); lines = splitToReadingLines(source.value); let i = 0, seen = 0; while (i < lines.length - 1 && (seen + count(lines[i]) <= read)) seen += count(lines[i++]); index = i; render(); } schedule(); }
+    document.querySelectorAll('.quick-setting input').forEach(input => {
+      const name = input.previousElementSibling.firstChild.textContent.trim();
+      const box = document.createElement('div'); box.className = 'stepper';
+      [['−', -1, 'menos'], ['+', 1, 'más']].forEach(([sign, direction, word]) => {
+        const button = document.createElement('button'); button.type = 'button'; button.textContent = sign; button.setAttribute('aria-label', `${name}: ${word}`);
+        button.onclick = e => { e.stopPropagation(); direction > 0 ? input.stepUp() : input.stepDown(); input.dispatchEvent(new Event('input')); };
+        box.append(button);
+      });
+      input.after(box);
+    });
+    $('#fontSize').step = 4; $('#opacity').step = 5;
     [fontSize, textWidth, speed, opacity].forEach(input => input.addEventListener('input', showValues)); showValues();
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js');
   </script>
