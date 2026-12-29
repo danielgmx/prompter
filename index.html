@@ -88,6 +88,10 @@
     <h1>Tu texto,<br>en movimiento.</h1>
     <p class="intro">Pega un guion. Cada renglón se trata como una línea de lectura; el prompter avanzará de dos en dos.</p>
     <textarea id="source" placeholder="Escribe o pega tu texto aquí…" aria-label="Texto del teleprompter"></textarea>
+    <div style="display:flex;gap:10px">
+      <button class="secondary" id="paste" style="padding:16px;font-size:17px">Pegar</button>
+      <button class="secondary danger" id="clear" style="padding:16px;font-size:17px">Borrar todo</button>
+    </div>
     <button class="primary" id="start">Iniciar lectura</button>
   </main>
 
@@ -218,6 +222,25 @@
     function begin() { if (!source.value.trim()) return source.focus(); lines = splitToReadingLines(source.value); index = 0; $('#editor').style.display = 'none'; stage.style.display = 'block'; render(); setPlaying(true); reveal(); }
     function reveal() { stage.classList.add('show-controls'); clearTimeout(controlsTimer); controlsTimer = setTimeout(() => stage.classList.remove('show-controls'), 2500); }
     $('#start').onclick = begin;
+    // Pegar reemplaza el texto; si no hay nada copiado, no borra lo que ya tienes.
+    $('#paste').onclick = async () => {
+      const button = $('#paste');
+      try {
+        const text = await navigator.clipboard.readText();
+        if (!text.trim()) throw new Error('vacío');
+        source.value = text; save();
+      } catch {
+        button.textContent = 'No pude pegar: copia el texto y permite el portapapeles';
+        setTimeout(() => button.textContent = 'Pegar', 3500);
+      }
+    };
+    // Borrar pide un segundo toque para no perder el guion por accidente.
+    let clearArmed;
+    const resetClear = () => { clearTimeout(clearArmed); clearArmed = null; $('#clear').textContent = 'Borrar todo'; };
+    $('#clear').onclick = () => {
+      if (!clearArmed) { $('#clear').textContent = 'Toca otra vez para borrar'; clearArmed = setTimeout(resetClear, 3000); return; }
+      resetClear(); source.value = ''; save();
+    };
     function setFlip(axis, on) { stage.classList.toggle('flip-' + axis, on); $('#flip' + axis.toUpperCase()).setAttribute('aria-pressed', on); localStorage.setItem('prompter-flip-' + axis, on ? '1' : ''); placeHandle(); }
     const toggleFlip = axis => setFlip(axis, !stage.classList.contains('flip-' + axis));
     ['x', 'y'].forEach(axis => { setFlip(axis, localStorage.getItem('prompter-flip-' + axis) === '1'); $('#flip' + axis.toUpperCase()).onclick = () => toggleFlip(axis); });
