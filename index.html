@@ -90,6 +90,7 @@
     <div id="controls">
       <div class="quick-controls" aria-label="Ajustes de lectura">
         <div class="quick-setting"><label for="fontSize">Letra <output id="fontOut"></output></label><input id="fontSize" type="range" min="24" max="92" value="44"></div>
+        <div class="quick-setting"><label for="textWidth">Ancho <output id="widthOut"></output></label><input id="textWidth" type="range" min="30" max="100" value="100" step="5"></div>
         <div class="quick-setting"><label for="speed">Ritmo <output id="speedOut"></output></label><input id="speed" type="range" min="1.5" max="12" value="4" step=".5"></div>
         <div class="quick-setting"><label for="opacity">Siguiente <output id="opacityOut"></output></label><input id="opacity" type="range" min="10" max="70" value="36"></div>
       </div>
@@ -148,6 +149,8 @@
 
     const $ = s => document.querySelector(s);
     const source = $('#source'), stage = $('#stage'), lyrics = $('#lyrics'), play = $('#play');
+    const textWidth = $('#textWidth');
+    textWidth.value = localStorage.getItem('prompter-ancho') || 100;
     const panel = $('#panel'), fontSize = $('#fontSize'), speed = $('#speed'), opacity = $('#opacity');
     let lines = [], index = 0, playing = true, timer, controlsTimer, wheelAmount = 0, wheelReset;
     source.value = localStorage.getItem('prompter-text') || '';
@@ -164,7 +167,7 @@
       $('#drag').style.top = (stage.classList.contains('flip-y') ? window.innerHeight - center : center) + 'px';
     }
     function splitToReadingLines(text) {
-      const maxChars = Math.max(12, Math.floor((window.innerWidth * .86) / (Number(fontSize.value) * .57)));
+      const maxChars = Math.max(12, Math.floor((window.innerWidth * .86 * textWidth.value / 100) / (Number(fontSize.value) * .57)));
       return text.replace(/\r/g, '').split('\n').flatMap(paragraph => {
         if (!paragraph.trim()) return [''];
         const words = paragraph.trim().split(/\s+/), result = [];
@@ -235,8 +238,8 @@
       reveal();
     }, { passive: false });
     document.addEventListener('keydown', e => { if (stage.style.display !== 'block' || panel.open) return; if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); reveal(); } if (e.key === 'ArrowDown') { index = Math.min(index + 2, lines.length - 1); update(); schedule(); reveal(); } if (e.key === 'ArrowUp') { index = Math.max(0, index - 2); update(); schedule(); reveal(); } if (e.key === 'Escape') $('#settings').click(); if (!e.ctrlKey && !e.metaKey && !e.altKey) { if (e.code === 'KeyM') toggleFlip('x'); if (e.code === 'KeyV') toggleFlip('y'); } });
-    function showValues() { document.documentElement.style.setProperty('--size', fontSize.value + 'px'); $('#fontOut').value = fontSize.value + ' px'; $('#speedOut').value = speed.value + ' s'; $('#opacityOut').value = opacity.value + '%'; if (stage.style.display === 'block') { lines = splitToReadingLines(source.value); index = Math.min(index, lines.length - 1); render(); } schedule(); }
-    [fontSize, speed, opacity].forEach(input => input.addEventListener('input', showValues)); showValues();
+    function showValues() { document.documentElement.style.setProperty('--size', fontSize.value + 'px'); $('#fontOut').value = fontSize.value + ' px'; $('#speedOut').value = speed.value + ' s'; $('#opacityOut').value = opacity.value + '%'; lyrics.style.paddingLeft = lyrics.style.paddingRight = (100 - 86 * textWidth.value / 100) / 2 + 'vw'; $('#widthOut').value = textWidth.value + '%'; localStorage.setItem('prompter-ancho', textWidth.value); if (stage.style.display === 'block') { const count = line => line.split(/\s+/).filter(Boolean).length; const read = lines.slice(0, index).reduce((n, line) => n + count(line), 0); lines = splitToReadingLines(source.value); let i = 0, seen = 0; while (i < lines.length - 1 && (seen + count(lines[i]) <= read)) seen += count(lines[i++]); index = i; render(); } schedule(); }
+    [fontSize, textWidth, speed, opacity].forEach(input => input.addEventListener('input', showValues)); showValues();
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js');
   </script>
 </body>
