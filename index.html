@@ -72,6 +72,10 @@
     .stepper button:active { background:#f4f4f1; color:#111; }
     #controls .icon-btn { width:60px; height:60px; font-size:24px; touch-action:manipulation; }
     #state { bottom:auto; top:max(8px, env(safe-area-inset-top)); }
+    #count { position:absolute; z-index:7; left:0; right:0; top:28%; text-align:center; font-size:min(34vh,300px); font-weight:900; color:#ffd60a; text-shadow:0 0 30px #000, 0 0 60px #000; pointer-events:none; }
+    #hint { position:absolute; z-index:6; left:0; right:0; top:62%; text-align:center; font-size:22px; font-weight:700; color:#ffd60a; pointer-events:none; }
+    #count:empty, #hint:empty { display:none; }
+    #controls #edit { width:auto; padding:0 18px; border-radius:30px; font-size:17px; font-weight:800; }
   </style>
 </head>
 <body class="locked">
@@ -99,6 +103,8 @@
     <div id="mirror">
       <div id="marker" aria-hidden="true"></div>
       <div id="lyrics"></div>
+      <div id="count" aria-live="assertive"></div>
+      <div id="hint"></div>
     </div>
     <button id="drag" aria-label="Arrastra para mover la altura de lectura" title="Arrastra para subir o bajar">⇕</button>
     <span id="state"></span>
@@ -106,9 +112,10 @@
       <div class="quick-controls" aria-label="Ajustes de lectura">
         <div class="quick-setting"><label for="fontSize">Letra <output id="fontOut"></output></label><input id="fontSize" type="range" min="24" max="92" value="44"></div>
         <div class="quick-setting"><label for="textWidth">Ancho <output id="widthOut"></output></label><input id="textWidth" type="range" min="30" max="100" value="100" step="5"></div>
-        <div class="quick-setting"><label for="speed">Ritmo <output id="speedOut"></output></label><input id="speed" type="range" min="1.5" max="12" value="4" step=".5"></div>
+        <div class="quick-setting"><label for="speed">Velocidad <output id="speedOut"></output></label><input id="speed" type="range" min="1.5" max="12" value="4" step=".5"></div>
         <div class="quick-setting"><label for="opacity">Siguiente <output id="opacityOut"></output></label><input id="opacity" type="range" min="10" max="70" value="36"></div>
       </div>
+      <button class="icon-btn" id="edit" title="Volver a la pantalla de texto">EDITAR</button>
       <button class="icon-btn" id="previousLine" aria-label="Retroceder una línea" title="Una línea atrás">↑</button>
       <button class="icon-btn" id="nextLine" aria-label="Avanzar una línea" title="Una línea adelante">↓</button>
       <button class="icon-btn" id="play" aria-label="Pausar o continuar">Ⅱ</button><button class="icon-btn" id="settings" aria-label="Más opciones">⚙</button>
@@ -117,7 +124,7 @@
 
   <dialog id="panel">
     <h2>Ajustes</h2>
-    <p style="color:#96969e;font-size:13px;line-height:1.5">Los controles de letra, ritmo y texto siguiente permanecen visibles abajo. <kbd>Tab</kbd> o <kbd>Espacio</kbd> pausa; <kbd>↑</kbd>/<kbd>↓</kbd> retrocede o avanza.</p>
+    <p style="color:#96969e;font-size:13px;line-height:1.5">Los controles de letra, ritmo y texto siguiente permanecen visibles abajo. <kbd>Tab</kbd> o <kbd>Espacio</kbd> comienza y pausa; <kbd>R</kbd> repite el párrafo; <kbd>+</kbd>/<kbd>−</kbd> velocidad; <kbd>↑</kbd>/<kbd>↓</kbd> retrocede o avanza.</p>
     <p style="color:#c9c9cf;font-size:14px;margin:16px 0 0">Invertir para el cristal (teclas <kbd>M</kbd> y <kbd>V</kbd>)</p>
     <div class="settings-actions" style="margin-top:8px"><button class="secondary" id="flipX" aria-pressed="false">Espejo ↔</button><button class="secondary" id="flipY" aria-pressed="false">Voltear ↕</button></div>
     <div class="settings-actions"><button class="secondary danger" id="exit">Editar texto</button><button class="primary" style="padding:12px;flex:1" id="close">Listo</button></div>
@@ -167,7 +174,7 @@
     const textWidth = $('#textWidth');
     textWidth.value = localStorage.getItem('prompter-ancho') || 100;
     const panel = $('#panel'), fontSize = $('#fontSize'), speed = $('#speed'), opacity = $('#opacity');
-    let lines = [], index = 0, playing = true, timer, controlsTimer, wheelAmount = 0, wheelReset;
+    let starts = [], armed = false, countTimer = null, lines = [], index = 0, playing = false, timer, controlsTimer, wheelAmount = 0, wheelReset;
     source.value = localStorage.getItem('prompter-text') || '';
     const save = () => localStorage.setItem('prompter-text', source.value);
     source.addEventListener('input', save);
@@ -183,8 +190,13 @@
     }
     function splitToReadingLines(text) {
       const maxChars = Math.max(12, Math.floor((window.innerWidth * .86 * textWidth.value / 100) / (Number(fontSize.value) * .57)));
-      return text.replace(/\r/g, '').split('\n').flatMap(paragraph => {
-        if (!paragraph.trim()) return [''];
+      const rows = text.replace(/\r/g, '').trim().split('\n'), hasBlanks = rows.some(row => !row.trim());
+      let count = 0, fresh = true;
+      starts = [];
+      return rows.flatMap(paragraph => {
+        if (!paragraph.trim()) { fresh = true; count++; return ['']; }
+        if (fresh || !hasBlanks) starts.push(count);
+        fresh = false;
         const words = paragraph.trim().split(/\s+/), result = [];
         let current = '';
         words.forEach(word => {
@@ -192,6 +204,7 @@
           else current += (current ? ' ' : '') + word;
         });
         if (current) result.push(current);
+        count += result.length;
         return result;
       });
     }
@@ -218,8 +231,36 @@
       $('#state').textContent = `${Math.min(index + 1, lines.length)}–${Math.min(index + 2, lines.length)} / ${lines.length}`;
     }
     function schedule() { clearTimeout(timer); if (playing && index < lines.length - 2) timer = setTimeout(() => { index = Math.min(index + 2, lines.length - 1); update(); schedule(); }, Number(speed.value) * 1000); }
-    function setPlaying(value) { playing = value; play.textContent = playing ? 'Ⅱ' : '▶'; schedule(); }
-    function begin() { if (!source.value.trim()) return source.focus(); lines = splitToReadingLines(source.value); index = 0; $('#editor').style.display = 'none'; stage.style.display = 'block'; render(); setPlaying(true); reveal(); }
+    function stopCount() { clearTimeout(countTimer); countTimer = null; $('#count').textContent = ''; }
+    function countdown(numbers) {
+      setPlaying(false);
+      $('#hint').textContent = '';
+      let n = 0;
+      const step = () => {
+        if (n < numbers.length) { $('#count').textContent = numbers[n++]; countTimer = setTimeout(step, 1000); }
+        else { armed = false; setPlaying(true); }
+      };
+      step();
+    }
+    // Tab, espacio y el botón: cancela el conteo, pausa, o comienza.
+    function toggle() {
+      if (countTimer) setPlaying(false);
+      else if (playing) setPlaying(false);
+      else if (armed) countdown([3, 2, 1]);
+      else setPlaying(true);
+      reveal();
+    }
+    // R: regresa al inicio del párrafo. Otra R durante el conteo va al párrafo anterior.
+    function repeatParagraph() {
+      const limit = countTimer ? index - 1 : index;
+      index = [...starts].reverse().find(start => start <= limit) || 0;
+      update();
+      countdown([1, 2, 3]);
+      reveal();
+    }
+    function changeSpeed(faster) { faster ? speed.stepDown() : speed.stepUp(); speed.dispatchEvent(new Event('input')); reveal(); }
+    function setPlaying(value) { stopCount(); playing = value; play.textContent = playing ? 'Ⅱ' : '▶'; schedule(); }
+    function begin() { if (!source.value.trim()) return source.focus(); lines = splitToReadingLines(source.value); index = 0; $('#editor').style.display = 'none'; stage.style.display = 'block'; render(); setPlaying(false); armed = true; $('#hint').textContent = 'Presiona Tab para comenzar'; reveal(); }
     function reveal() { stage.classList.add('show-controls'); clearTimeout(controlsTimer); controlsTimer = setTimeout(() => stage.classList.remove('show-controls'), 2500); }
     $('#start').onclick = begin;
     // Pegar reemplaza el texto; si no hay nada copiado, no borra lo que ya tienes.
@@ -244,13 +285,15 @@
     function setFlip(axis, on) { stage.classList.toggle('flip-' + axis, on); $('#flip' + axis.toUpperCase()).setAttribute('aria-pressed', on); localStorage.setItem('prompter-flip-' + axis, on ? '1' : ''); placeHandle(); }
     const toggleFlip = axis => setFlip(axis, !stage.classList.contains('flip-' + axis));
     ['x', 'y'].forEach(axis => { setFlip(axis, localStorage.getItem('prompter-flip-' + axis) === '1'); $('#flip' + axis.toUpperCase()).onclick = () => toggleFlip(axis); });
-    play.onclick = e => { e.stopPropagation(); setPlaying(!playing); reveal(); };
+    play.onclick = e => { e.stopPropagation(); toggle(); };
     function moveOneLine(amount) { index = Math.max(0, Math.min(lines.length - 1, index + amount)); setPlaying(false); update(); reveal(); }
     $('#previousLine').onclick = e => { e.stopPropagation(); moveOneLine(-1); };
     $('#nextLine').onclick = e => { e.stopPropagation(); moveOneLine(1); };
     $('#settings').onclick = e => { e.stopPropagation(); setPlaying(false); panel.showModal(); };
     $('#close').onclick = () => { panel.close(); reveal(); };
-    $('#exit').onclick = () => { panel.close(); clearTimeout(timer); stage.style.display = 'none'; $('#editor').style.display = 'flex'; };
+    function backToText() { if (panel.open) panel.close(); setPlaying(false); clearTimeout(timer); stage.style.display = 'none'; $('#editor').style.display = 'flex'; }
+    $('#exit').onclick = backToText;
+    $('#edit').onclick = e => { e.stopPropagation(); backToText(); };
     let dragFrom = null;
     $('#drag').addEventListener('pointerdown', e => { dragFrom = { y: e.clientY, shift }; $('#drag').setPointerCapture(e.pointerId); });
     $('#drag').addEventListener('pointermove', e => { if (!dragFrom) return; const direction = stage.classList.contains('flip-y') ? -1 : 1; shift = dragFrom.shift + (e.clientY - dragFrom.y) * direction; placeHandle(); });
@@ -271,14 +314,14 @@
       update();
       reveal();
     }, { passive: false });
-    document.addEventListener('keydown', e => { if (stage.style.display !== 'block' || panel.open) return; if (e.key === 'Tab') { e.preventDefault(); if (!e.repeat) { setPlaying(!playing); reveal(); } return; } if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); reveal(); } if (e.key === 'ArrowDown') { index = Math.min(index + 2, lines.length - 1); update(); schedule(); reveal(); } if (e.key === 'ArrowUp') { index = Math.max(0, index - 2); update(); schedule(); reveal(); } if (e.key === 'Escape') $('#settings').click(); if (!e.ctrlKey && !e.metaKey && !e.altKey) { if (e.code === 'KeyM') toggleFlip('x'); if (e.code === 'KeyV') toggleFlip('y'); } });
-    function showValues() { document.documentElement.style.setProperty('--size', fontSize.value + 'px'); $('#fontOut').value = fontSize.value + ' px'; $('#speedOut').value = speed.value + ' s'; $('#opacityOut').value = opacity.value + '%'; lyrics.style.paddingLeft = lyrics.style.paddingRight = (100 - 86 * textWidth.value / 100) / 2 + 'vw'; $('#widthOut').value = textWidth.value + '%'; localStorage.setItem('prompter-ancho', textWidth.value); if (stage.style.display === 'block') { const count = line => line.split(/\s+/).filter(Boolean).length; const read = lines.slice(0, index).reduce((n, line) => n + count(line), 0); lines = splitToReadingLines(source.value); let i = 0, seen = 0; while (i < lines.length - 1 && (seen + count(lines[i]) <= read)) seen += count(lines[i++]); index = i; render(); } schedule(); }
+    document.addEventListener('keydown', e => { if (stage.style.display !== 'block' || panel.open) return; if (e.ctrlKey || e.metaKey || e.altKey) return; if (e.key === 'Tab' || e.code === 'Space') { e.preventDefault(); if (!e.repeat) toggle(); return; } if (e.code === 'KeyR') { e.preventDefault(); if (!e.repeat) repeatParagraph(); return; } if (e.code === 'NumpadAdd' || e.key === '+') { e.preventDefault(); changeSpeed(true); return; } if (e.code === 'NumpadSubtract' || e.key === '-') { e.preventDefault(); changeSpeed(false); return; } if (e.key === 'ArrowDown') { index = Math.min(index + 2, lines.length - 1); update(); schedule(); reveal(); } if (e.key === 'ArrowUp') { index = Math.max(0, index - 2); update(); schedule(); reveal(); } if (e.key === 'Escape') $('#settings').click(); if (!e.ctrlKey && !e.metaKey && !e.altKey) { if (e.code === 'KeyM') toggleFlip('x'); if (e.code === 'KeyV') toggleFlip('y'); } });
+    function showValues() { document.documentElement.style.setProperty('--size', fontSize.value + 'px'); $('#fontOut').value = fontSize.value + ' px'; $('#speedOut').value = Math.round((12 - speed.value) / .5) + 1; $('#opacityOut').value = opacity.value + '%'; lyrics.style.paddingLeft = lyrics.style.paddingRight = (100 - 86 * textWidth.value / 100) / 2 + 'vw'; $('#widthOut').value = textWidth.value + '%'; localStorage.setItem('prompter-ancho', textWidth.value); if (stage.style.display === 'block') { const count = line => line.split(/\s+/).filter(Boolean).length; const read = lines.slice(0, index).reduce((n, line) => n + count(line), 0); lines = splitToReadingLines(source.value); let i = 0, seen = 0; while (i < lines.length - 1 && (seen + count(lines[i]) <= read)) seen += count(lines[i++]); index = i; render(); } schedule(); }
     document.querySelectorAll('.quick-setting input').forEach(input => {
       const name = input.previousElementSibling.firstChild.textContent.trim();
       const box = document.createElement('div'); box.className = 'stepper';
       [['−', -1, 'menos'], ['+', 1, 'más']].forEach(([sign, direction, word]) => {
         const button = document.createElement('button'); button.type = 'button'; button.textContent = sign; button.setAttribute('aria-label', `${name}: ${word}`);
-        button.onclick = e => { e.stopPropagation(); direction > 0 ? input.stepUp() : input.stepDown(); input.dispatchEvent(new Event('input')); };
+        button.onclick = e => { e.stopPropagation(); (direction > 0) !== (input.id === 'speed') ? input.stepUp() : input.stepDown(); input.dispatchEvent(new Event('input')); };
         box.append(button);
       });
       input.after(box);
