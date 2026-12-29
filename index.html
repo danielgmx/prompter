@@ -76,6 +76,8 @@
     <h1>Tu texto,<br>en movimiento.</h1>
     <p class="intro">Pega un guion. Cada renglón se trata como una línea de lectura; el prompter avanzará de dos en dos.</p>
     <textarea id="source" placeholder="Escribe o pega tu texto aquí…" aria-label="Texto del teleprompter"></textarea>
+    <input type="file" id="file" accept=".txt,.md,text/plain" hidden>
+    <button class="secondary" id="openFile" style="flex:none;padding:16px">Abrir archivo</button>
     <button class="primary" id="start">Iniciar lectura</button>
   </main>
 
@@ -192,6 +194,8 @@
     function begin() { if (!source.value.trim()) return source.focus(); lines = splitToReadingLines(source.value); index = 0; $('#editor').style.display = 'none'; stage.style.display = 'block'; render(); setPlaying(true); reveal(); }
     function reveal() { stage.classList.add('show-controls'); clearTimeout(controlsTimer); controlsTimer = setTimeout(() => stage.classList.remove('show-controls'), 2500); }
     $('#start').onclick = begin;
+    $('#openFile').onclick = () => $('#file').click();
+    $('#file').onchange = async () => { const file = $('#file').files[0]; if (!file) return; source.value = (await file.text()).replace(/^\uFEFF/, ''); save(); $('#file').value = ''; };
     function setFlip(axis, on) { stage.classList.toggle('flip-' + axis, on); $('#flip' + axis.toUpperCase()).setAttribute('aria-pressed', on); localStorage.setItem('prompter-flip-' + axis, on ? '1' : ''); }
     const toggleFlip = axis => setFlip(axis, !stage.classList.contains('flip-' + axis));
     ['x', 'y'].forEach(axis => { setFlip(axis, localStorage.getItem('prompter-flip-' + axis) === '1'); $('#flip' + axis.toUpperCase()).onclick = () => toggleFlip(axis); });
