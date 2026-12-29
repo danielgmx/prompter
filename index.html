@@ -54,9 +54,23 @@
     kbd { border:1px solid #555; border-bottom-width:2px; border-radius:5px; padding:1px 5px; font-size:11px; }
     @media (prefers-reduced-motion: reduce) { #lyrics, .line { transition-duration: 0ms; } }
     @media (max-width: 520px) { .quick-setting { width:55px; } #controls { left:10px; right:10px; justify-content:flex-end; gap:4px; } .quick-controls { gap:4px; padding:7px; } .icon-btn { width:36px; height:36px; font-size:15px; } }
+    body.locked #editor, body.locked #stage { display:none !important; }
+    #lock { display:none; width:min(360px,100%); min-height:100dvh; margin:auto; padding:24px; flex-direction:column; justify-content:center; gap:12px; }
+    body.locked #lock { display:flex; }
+    #lock input { width:100%; border:1px solid #29292f; background:#121216; border-radius:14px; padding:15px; color:#f8f8f7; font-size:16px; }
+    #lockMsg { min-height:1.4em; margin:0; color:#ff958f; font-size:14px; }
+    #lock button:disabled { opacity:.4; cursor:default; }
   </style>
 </head>
-<body>
+<body class="locked">
+  <form id="lock">
+    <div class="brand"><span class="dot"></span> Prompter</div>
+    <input id="email" type="email" placeholder="Email" aria-label="Email" autocomplete="username" required>
+    <input id="code" type="password" placeholder="Código" aria-label="Código" autocomplete="current-password" required>
+    <button class="primary" id="unlock">Entrar</button>
+    <p id="lockMsg" role="alert"></p>
+  </form>
+
   <main id="editor">
     <div class="brand"><span class="dot"></span> Prompter</div>
     <h1>Tu texto,<br>en movimiento.</h1>
@@ -91,7 +105,45 @@
     <div class="settings-actions"><button class="secondary danger" id="exit">Editar texto</button><button class="primary" style="padding:12px;flex:1" id="close">Listo</button></div>
   </dialog>
 
+  <script src="acceso.js"></script>
   <script>
+    // Bloqueo sencillo: frena a quien tome el aparato. No es seguridad de servidor.
+    (() => {
+      const acceso = window.ACCESO, MAX = 3, ESPERA = 15 * 60 * 1000;
+      const el = id => document.getElementById(id);
+      const open = () => document.body.classList.remove('locked');
+      if (acceso === null || (acceso && sessionStorage.getItem('prompter-abierto') === acceso.hash)) return open();
+      const msg = el('lockMsg'), button = el('unlock');
+      if (!acceso) { msg.textContent = 'No se pudo cargar el acceso. Recarga con internet.'; button.disabled = true; return; }
+      const blockedFor = () => Number(localStorage.getItem('prompter-bloqueo') || 0) - Date.now();
+      function refresh() {
+        const ms = blockedFor();
+        button.disabled = ms > 0;
+        if (ms > 0) { msg.textContent = `Bloqueado. Intenta en ${Math.ceil(ms / 60000)} min.`; setTimeout(refresh, 1000); }
+        else if (localStorage.getItem('prompter-bloqueo')) { localStorage.removeItem('prompter-bloqueo'); localStorage.removeItem('prompter-fallos'); msg.textContent = ''; }
+      }
+      async function derive(text) {
+        const salt = Uint8Array.from(acceso.sal.match(/../g), h => parseInt(h, 16));
+        const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(text), 'PBKDF2', false, ['deriveBits']);
+        const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: acceso.vueltas }, key, 256);
+        return [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, '0')).join('');
+      }
+      el('lock').addEventListener('submit', async e => {
+        e.preventDefault();
+        if (button.disabled || blockedFor() > 0) return;
+        button.disabled = true;
+        const hash = await derive(el('email').value.trim().toLowerCase() + '\n' + el('code').value);
+        button.disabled = false;
+        el('code').value = '';
+        if (hash === acceso.hash) { localStorage.removeItem('prompter-fallos'); sessionStorage.setItem('prompter-abierto', hash); return open(); }
+        const fails = Number(localStorage.getItem('prompter-fallos') || 0) + 1;
+        localStorage.setItem('prompter-fallos', fails);
+        if (fails >= MAX) { localStorage.setItem('prompter-bloqueo', Date.now() + ESPERA); return refresh(); }
+        msg.textContent = `Datos incorrectos. Te quedan ${MAX - fails} intentos.`.replace('1 intentos', '1 intento');
+      });
+      refresh();
+    })();
+
     const $ = s => document.querySelector(s);
     const source = $('#source'), stage = $('#stage'), lyrics = $('#lyrics'), play = $('#play');
     const panel = $('#panel'), fontSize = $('#fontSize'), speed = $('#speed'), opacity = $('#opacity');
